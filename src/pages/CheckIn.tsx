@@ -1,31 +1,43 @@
 import { useState } from 'react';
 import { Flame, Smile } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useMoodStore, getTodayStr, getStreak } from '@/stores/mood-store';
+import { useRecordsMap, useMoodRecords, useUpsertRecord, useAddFireQuote, getTodayStr, getStreak } from '@/hooks/useMoodData';
 import { TabBar } from '@/components/TabBar';
 
 export default function CheckIn() {
-  const { records, setRecord, todayNote, setTodayNote, isNoteModalOpen, openNoteModal, closeNoteModal } = useMoodStore();
+  const { data: records = [] } = useMoodRecords();
+  const recordsMap = useRecordsMap();
+  const upsertRecord = useUpsertRecord();
+  const addQuote = useAddFireQuote();
   const todayStr = getTodayStr();
-  const todayRecord = records[todayStr] || null;
+  const todayRecord = recordsMap[todayStr] || null;
   const streak = getStreak(records);
+
   const [pendingStatus, setPendingStatus] = useState<'mad' | 'calm' | null>(null);
+  const [note, setNote] = useState('');
+  const [showModal, setShowModal] = useState(false);
 
   const handleSelect = (status: 'mad' | 'calm') => {
     if (todayRecord) return;
     setPendingStatus(status);
-    openNoteModal();
+    setShowModal(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!pendingStatus) return;
-    setRecord(todayStr, { status: pendingStatus, note: todayNote });
-    closeNoteModal();
+    const result = await upsertRecord.mutateAsync({ date: todayStr, status: pendingStatus, note });
+    // Auto-save fire quote if mad and has note
+    if (pendingStatus === 'mad' && note.trim()) {
+      await addQuote.mutateAsync({ quote: note, context: '签到时记录', mood_record_id: result.id });
+    }
+    setShowModal(false);
+    setNote('');
     setPendingStatus(null);
   };
 
   const handleCloseModal = () => {
-    closeNoteModal();
+    setShowModal(false);
+    setNote('');
     setPendingStatus(null);
   };
 
@@ -48,8 +60,6 @@ export default function CheckIn() {
 
       <main className="relative z-10 pt-16 pb-24 flex flex-col items-center min-h-screen">
         <div className="flex-1 w-full max-w-md px-6 flex flex-col items-center">
-
-          {/* Header */}
           <div className="text-center w-full mb-10">
             <h1 className="text-4xl font-black text-foreground tracking-tight leading-tight mb-4">
               Kiki, 你今天 <br /> 发火了吗?
@@ -57,7 +67,6 @@ export default function CheckIn() {
             <motion.div
               className="inline-flex items-center px-4 py-2 bg-card rounded-full border-[3px] border-border-heavy shadow-sticker-sm"
               style={{ rotate: 2 }}
-              whileTap={{ scale: 0.95 }}
             >
               <span className="text-sm font-bold text-foreground">
                 连续 <span className="text-primary text-lg px-1">{streak}</span> 天没发火
@@ -65,21 +74,16 @@ export default function CheckIn() {
             </motion.div>
           </div>
 
-          {/* Cards */}
           <div className="relative w-full flex justify-center items-center gap-5 mt-4 px-2">
-            {/* Mad */}
             <motion.button
               onClick={() => handleSelect('mad')}
               disabled={!!todayRecord}
               className={`relative w-[140px] h-[200px] rounded-3xl border-[3px] border-border-heavy flex flex-col items-center justify-center gap-6 transition-colors origin-bottom
-                ${todayRecord?.status === 'mad'
-                  ? 'bg-primary shadow-sticker-lg z-10 -translate-y-4 scale-105'
-                  : todayRecord?.status === 'calm'
-                    ? 'bg-card opacity-40 grayscale scale-95'
-                    : 'bg-primary shadow-sticker -rotate-6'
-                }`}
-              whileHover={!todayRecord ? { y: -8, boxShadow: '6px 8px 0px 0px hsl(24 6% 16%)' } : {}}
-              whileTap={!todayRecord ? { scale: 0.96, y: 2, boxShadow: '2px 2px 0px 0px hsl(24 6% 16%)' } : {}}
+                ${todayRecord?.status === 'mad' ? 'bg-primary shadow-sticker-lg z-10 -translate-y-4 scale-105'
+                  : todayRecord?.status === 'calm' ? 'bg-card opacity-40 grayscale scale-95'
+                  : 'bg-primary shadow-sticker -rotate-6'}`}
+              whileHover={!todayRecord ? { y: -8 } : {}}
+              whileTap={!todayRecord ? { scale: 0.96 } : {}}
             >
               <div className="w-[72px] h-[72px] rounded-full bg-card border-2 border-border-heavy flex items-center justify-center shadow-sticker-sm">
                 <Flame className="w-10 h-10 text-primary" fill="currentColor" />
@@ -87,19 +91,15 @@ export default function CheckIn() {
               <span className="text-2xl font-black text-primary-foreground tracking-wider">发了！</span>
             </motion.button>
 
-            {/* Calm */}
             <motion.button
               onClick={() => handleSelect('calm')}
               disabled={!!todayRecord}
               className={`relative w-[140px] h-[200px] rounded-3xl border-[3px] border-border-heavy flex flex-col items-center justify-center gap-6 transition-colors origin-bottom
-                ${todayRecord?.status === 'calm'
-                  ? 'bg-secondary shadow-sticker-lg z-10 -translate-y-4 scale-105'
-                  : todayRecord?.status === 'mad'
-                    ? 'bg-card opacity-40 grayscale scale-95'
-                    : 'bg-secondary shadow-sticker rotate-6 translate-y-4'
-                }`}
-              whileHover={!todayRecord ? { y: -8, boxShadow: '6px 8px 0px 0px hsl(24 6% 16%)' } : {}}
-              whileTap={!todayRecord ? { scale: 0.96, y: 2, boxShadow: '2px 2px 0px 0px hsl(24 6% 16%)' } : {}}
+                ${todayRecord?.status === 'calm' ? 'bg-secondary shadow-sticker-lg z-10 -translate-y-4 scale-105'
+                  : todayRecord?.status === 'mad' ? 'bg-card opacity-40 grayscale scale-95'
+                  : 'bg-secondary shadow-sticker rotate-6 translate-y-4'}`}
+              whileHover={!todayRecord ? { y: -8 } : {}}
+              whileTap={!todayRecord ? { scale: 0.96 } : {}}
             >
               <div className="w-[72px] h-[72px] rounded-full bg-card border-2 border-border-heavy flex items-center justify-center shadow-sticker-sm">
                 <Smile className="w-10 h-10 text-secondary" />
@@ -112,41 +112,26 @@ export default function CheckIn() {
           <div className="mt-14 w-32 h-20 opacity-60 pointer-events-none">
             {currentStatus === 'mad' && (
               <svg viewBox="0 0 100 50" className="w-full h-full text-foreground" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20,20 L35,30 M80,20 L65,30" />
-                <path d="M40,40 Q50,30 60,40" />
-                <path d="M10,10 L30,5 M90,10 L70,5" />
+                <path d="M20,20 L35,30 M80,20 L65,30" /><path d="M40,40 Q50,30 60,40" /><path d="M10,10 L30,5 M90,10 L70,5" />
               </svg>
             )}
             {currentStatus === 'calm' && (
               <svg viewBox="0 0 100 50" className="w-full h-full text-foreground" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20,30 Q30,20 40,30 M60,30 Q70,20 80,30" />
-                <path d="M45,40 Q50,45 55,40" fill="currentColor" />
-                <circle cx="20" cy="40" r="5" fill="#FFC0CB" stroke="none" />
-                <circle cx="80" cy="40" r="5" fill="#FFC0CB" stroke="none" />
+                <path d="M20,30 Q30,20 40,30 M60,30 Q70,20 80,30" /><path d="M45,40 Q50,45 55,40" fill="currentColor" />
+                <circle cx="20" cy="40" r="5" fill="#FFC0CB" stroke="none" /><circle cx="80" cy="40" r="5" fill="#FFC0CB" stroke="none" />
               </svg>
             )}
             {!currentStatus && (
               <svg viewBox="0 0 100 50" className="w-full h-full text-foreground" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20,25 Q30,15 40,25 M60,25 Q70,15 80,25" />
-                <path d="M40,40 Q50,50 60,40 Z" fill="currentColor" />
-                <path d="M30,5 L40,15 M70,5 L60,15" />
+                <path d="M20,25 Q30,15 40,25 M60,25 Q70,15 80,25" /><path d="M40,40 Q50,50 60,40 Z" fill="currentColor" /><path d="M30,5 L40,15 M70,5 L60,15" />
               </svg>
             )}
           </div>
 
-          {/* Status text */}
           {todayRecord && (
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="mt-6 text-center"
-            >
-              <p className="text-muted-foreground font-bold text-sm">
-                今天已经签到啦 {todayRecord.status === 'mad' ? '🔥' : '✨'}
-              </p>
-              {todayRecord.note && (
-                <p className="text-muted-foreground text-xs mt-1">"{todayRecord.note}"</p>
-              )}
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-6 text-center">
+              <p className="text-muted-foreground font-bold text-sm">今天已经签到啦 {todayRecord.status === 'mad' ? '🔥' : '✨'}</p>
+              {todayRecord.note && <p className="text-muted-foreground text-xs mt-1">"{todayRecord.note}"</p>}
             </motion.div>
           )}
         </div>
@@ -154,54 +139,30 @@ export default function CheckIn() {
 
       {/* Note Modal */}
       <AnimatePresence>
-        {isNoteModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] bg-foreground/40 backdrop-blur-sm flex items-end justify-center"
-            onClick={handleCloseModal}
-          >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
+        {showModal && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[60] bg-foreground/40 backdrop-blur-sm flex items-end justify-center" onClick={handleCloseModal}>
+            <motion.div initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
               className="w-full max-w-md bg-card border-t-4 border-border-heavy rounded-t-[32px] p-6"
-              onClick={(e) => e.stopPropagation()}
-            >
+              onClick={(e) => e.stopPropagation()}>
               <div className="flex justify-between items-center mb-6">
-                <h2 className="text-xl font-bold">
-                  {pendingStatus === 'mad' ? '怎么炸毛的？🔥' : '夸夸自己 ✨'}
-                </h2>
-                <button
-                  onClick={handleCloseModal}
-                  className="w-8 h-8 rounded-full bg-background border-2 border-border-heavy flex items-center justify-center font-bold text-sm"
-                >
-                  ✕
-                </button>
+                <h2 className="text-xl font-bold">{pendingStatus === 'mad' ? '怎么炸毛的？🔥' : '夸夸自己 ✨'}</h2>
+                <button onClick={handleCloseModal} className="w-8 h-8 rounded-full bg-background border-2 border-border-heavy flex items-center justify-center font-bold text-sm">✕</button>
               </div>
-
-              <textarea
-                autoFocus
-                value={todayNote}
-                onChange={(e) => setTodayNote(e.target.value)}
+              <textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)}
                 placeholder={pendingStatus === 'mad' ? '是什么让你着火了...' : '今天有什么开心的事...'}
-                className="w-full h-24 p-4 rounded-2xl border-2 border-border-heavy bg-background text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm"
-              />
-
+                className="w-full h-24 p-4 rounded-2xl border-2 border-border-heavy bg-background text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50 text-sm" />
+              {pendingStatus === 'mad' && note.trim() && (
+                <p className="text-xs text-muted-foreground mt-2">💡 发火语录会自动保存到语录墙</p>
+              )}
               <div className="flex gap-3 mt-4">
-                <button
-                  onClick={handleCloseModal}
-                  className="flex-1 py-3 rounded-full border-2 border-border-heavy bg-background font-bold text-sm shadow-sticker-sm active:shadow-none active:translate-y-[2px] transition-all"
-                >
+                <button onClick={handleCloseModal} className="flex-1 py-3 rounded-full border-2 border-border-heavy bg-background font-bold text-sm shadow-sticker-sm active:shadow-none active:translate-y-[2px] transition-all">
                   算了不说了
                 </button>
-                <button
-                  onClick={handleSave}
-                  className="flex-1 py-3 rounded-full border-2 border-border-heavy bg-primary text-primary-foreground font-bold text-sm shadow-sticker-sm active:shadow-none active:translate-y-[2px] transition-all"
-                >
-                  记下来！
+                <button onClick={handleSave} disabled={upsertRecord.isPending}
+                  className="flex-1 py-3 rounded-full border-2 border-border-heavy bg-primary text-primary-foreground font-bold text-sm shadow-sticker-sm active:shadow-none active:translate-y-[2px] transition-all disabled:opacity-50">
+                  {upsertRecord.isPending ? '保存中...' : '记下来！'}
                 </button>
               </div>
             </motion.div>
